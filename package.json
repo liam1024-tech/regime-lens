@@ -11,7 +11,8 @@
     "start": "node src/server.js",
     "test": "node --test \"test/**/*.test.js\"",
     "snapshot": "node scripts/snapshot.js",
-    "record-fixtures": "node scripts/record-fixtures.js"
+    "record-fixtures": "node scripts/record-fixtures.js",
+    "briefing": "node scripts/briefing.js"
   },
   "license": "MIT"
 }

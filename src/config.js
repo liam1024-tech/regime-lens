@@ -22,9 +22,9 @@ export function loadConfig(env = process.env) {
     fixturesDir: path.resolve(env.FIXTURES_DIR || path.join(ROOT_DIR, 'fixtures')),
     publicDir: path.join(ROOT_DIR, 'public'),
     // Minimum spacing between upstream calls. Anonymous access is tightly rate limited.
-    minSpacingMs: Number(env.CMC_MIN_SPACING_MS || (apiKey ? 1000 : 3000)),
+    minSpacingMs: Number(env.CMC_MIN_SPACING_MS || (apiKey ? 1000 : 5000)),
     // Conservative estimate of anonymous calls allowed per rolling minute (observed, not documented).
-    budgetPerMinute: Number(env.CMC_BUDGET_PER_MIN || (apiKey ? 25 : 5)),
+    budgetPerMinute: Number(env.CMC_BUDGET_PER_MIN || (apiKey ? 25 : 3)),
     refresh: env.CMC_REFRESH !== '0',
     refreshTickMs: Number(env.CMC_REFRESH_TICK_MS || 20_000),
   };

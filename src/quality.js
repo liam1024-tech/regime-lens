@@ -191,9 +191,9 @@ export function runQualityChecks({ sources, derivedAltseason = null, now, mode =
       const sev2 = maxDev === null ? 'warn' : maxDev <= 3 ? 'ok' : maxDev <= 8 ? 'warn' : 'fail';
       checks.push(check('consistency.cmc100_vs_listings', 'consistency', sev2,
         maxDev === null ? 'CMC100 权重与列表市值：无可匹配成分' :
-          `CMC100 权重 vs 列表市值推算：最大偏差 ${top[0].symbol} ${top[0].diffPp}pp（匹配 ${matched.length}/${cons.length}，指数按季度再平衡，存在漂移属正常）`,
+          `CMC100 权重 vs 列表市值推算：最大偏差 ${top[0].symbol} ${top[0].diffPp}pp（匹配 ${matched.length}/${cons.length}，容差 3pp）`,
         maxDev === null ? 'CMC100 weights vs listings: no matched constituents' :
-          `CMC100 weights vs listings-implied: max deviation ${top[0].symbol} ${top[0].diffPp}pp (matched ${matched.length}/${cons.length}; quarterly rebalance drift expected)`,
+          `CMC100 weights vs listings-implied: max deviation ${top[0].symbol} ${top[0].diffPp}pp (matched ${matched.length}/${cons.length}; tol 3pp)`,
         { matched: matched.length, constituents: cons.length, maxAbsDiffPp: maxDev, tolerancePp: { ok: 3, warn: 8 }, worst: top.slice(0, 5) }));
     }
   } else if (sources.cmc100?.data) {

@@ -1,0 +1,1 @@
+{"key":"fng","endpoint":"/public-api/v3/fear-and-greed/latest","recordedAt":"2026-11-27T16:25:19.437Z","cmcTimestamp":"2026-11-27T16:23:10.070Z","keyed":false,"body":{"data":{"value":9,"update_time":"2026-11-27T16:23:10.070Z","value_classification":"Extreme fear"},"status":{"timestamp":"2026-11-27T16:25:19.427Z","error_code":"0","error_message":"","elapsed":2,"credit_count":1}}}

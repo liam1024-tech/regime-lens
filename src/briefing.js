@@ -739,9 +739,6 @@ const OUTPUT_SCHEMA = {
   additionalProperties: false,
 };
 
-// Models that accept server-side refusal fallbacks (fallbacks: "default").
-const FALLBACK_MODELS = new Set(['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5']);
-
 /**
  * Rewrite the template via the Messages API. Returns {ok, llm?, reason, model}.
  * Never logs or returns the API key.
@@ -759,7 +756,6 @@ export async function polishWithLlm(template, { apiKey, model = DEFAULT_MODEL, f
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: OUTPUT_SCHEMA } },
   };
   const headers = { 'content-type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' };
-  if (FALLBACK_MODELS.has(model)) { body.fallbacks = 'default'; headers['anthropic-beta'] = 'server-side-fallback-2026-07-01'; }
   let res;
   try {
     res = await fetchImpl(`${baseUrl}/v1/messages`, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });

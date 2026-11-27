@@ -254,14 +254,41 @@ Seeded series: `fng` (90 days from `v3/fear-and-greed/historical`) and `cmc100` 
 }
 ```
 
-## `GET /api/briefing`
+## `GET /api/briefing[?engine=template][&refresh=1]`
 
-Until `src/briefing.js` exists: **HTTP 501**
-`{ "status": "pending", "zhMessage": "每日简报模块开发中", "enMessage": "..." }`.
+Daily Chinese briefing (`src/briefing.js`). `engine=template` skips the optional LLM polish; `refresh=1`
+bypasses the briefing cache (keyed by Beijing date + input hash, so refreshing the page does not recompute
+or re-call the LLM).
 
-Contract for the briefing module: export `async function buildBriefing(ctx)`; the server calls it
-with `ctx = { sources, overview, breadth, sectors, quality, snapshotMetrics, store, client, now, mode, query }`
-(`query` = URL search params as an object) and returns its result as JSON with HTTP 200.
+```jsonc
+{
+  "generatedAt": "ISO", "mode": "fixture|keyless|keyed",
+  "date": "2026-11-28",                       // Beijing (Asia/Shanghai) date
+  "title": "加密市场每日简报｜2026年11月28日（离线样本）",
+  "headline": "text",
+  "sections": [                               // ids in this order: summary, market, breadth, sectors, quality, risk
+    { "id": "summary", "title": "今日要点",
+      "body": "markdown-lite: paragraphs separated by \n\n, only **bold**",
+      "facts": [ { "label": "恐惧与贪婪指数", "value": "9", "provenanceRef": "fng" } ] }
+  ],
+  "disclaimer": "text",
+  "engine": "template|llm",
+  "engineReason": "no_api_key|template_requested|validated|llm_failed: …|llm_rejected: …",
+  "llm": { "model": "claude-sonnet-5-5" },     // only when engine = llm
+  "dataStatus": { "fixture": true, "staleSources": ["global"], "unavailableSources": [] },
+  "provenance": [ { "ref": "fng", "endpoint": "/public-api/v3/fear-and-greed/latest", "cmcTimestamp": "ISO", "fetchedAt": "ISO",
+                    "source": "fixture|live|cache|stale|error|derived|snapshot", "method": "…(derived only)", "inputs": ["…"] } ],
+  "inputHash": "16 hex", "cache": { "hit": false, "key": "2026-11-28-<hash>-template", "cachedAt": "ISO (hits only)" }
+}
+```
+
+Every number in `headline`/`body` appears in that section's `facts`, and every fact's `provenanceRef`
+is in `provenance` (enforced by tests). LLM polish runs only when `ANTHROPIC_API_KEY` is set (model:
+`BRIEFING_MODEL`, default `claude-sonnet-5-5`); its output is accepted only if every number token it
+contains already appears in the same template section, all six sections are present, the
+disclaimer/fixture/stale notices survive and no markdown beyond bold is used — otherwise the template is
+returned with `engineReason: "llm_rejected: …"`. CLI: `npm run briefing [-- --json|--write|--out f|--template|--refresh]`
+(markdown to stdout; `--write` → `briefings/YYYY-MM-DD.md`). Sample: `docs/sample-briefing.md`.
 
 ## `GET /healthz`
 

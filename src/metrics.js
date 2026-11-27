@@ -51,7 +51,9 @@ export function isStablecoin(a) {
 /** Wrapped / bridged / liquid-staking / commodity-backed tokens that mirror another asset's price. */
 export function isPegged(a) {
   if (PEGGED_SYMBOLS.has(String(a?.symbol || '').toUpperCase())) return true;
-  return tagsOf(a).some((t) => t === 'wrapped-tokens' || t === 'liquid-staking-derivatives' || t === 'tokenized-gold' || t === 'asset-backed-coin');
+  // Note: the 'liquid-staking-derivatives' tag is NOT used — CMC applies it to LST *protocol* tokens
+  // (LDO, JTO), which trade freely; actual LST receipt tokens are matched by symbol above.
+  return tagsOf(a).some((t) => t === 'wrapped-tokens' || t === 'tokenized-gold');
 }
 
 export const usd = (a) => a?.quote?.USD ?? (Array.isArray(a?.quote) ? a.quote.find((q) => q.symbol === 'USD') : null) ?? {};
@@ -194,17 +196,42 @@ export function listingsBtcShare(listings) {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Sector rotation from v1/cryptocurrency/categories.
+ * Percentile ranks mapped to [-1, 1] (ties share their average rank). Robust to outliers,
+ * unlike z-scores: one category with a +340% equal-weighted mean cannot flatten everyone else.
+ */
+export function centeredRanks(values) {
+  const n = values.length;
+  if (n < 2) return values.map(() => 0);
+  const idx = values.map((v, i) => [Number.isFinite(v) ? v : 0, i]).sort((a, b) => a[0] - b[0]);
+  const out = new Array(n);
+  for (let i = 0; i < n;) {
+    let j = i;
+    while (j + 1 < n && idx[j + 1][0] === idx[i][0]) j++;
+    const r = ((i + j) / 2) / (n - 1);
+    for (let k = i; k <= j; k++) out[idx[k][1]] = 2 * r - 1;
+    i = j + 1;
+  }
+  return out;
+}
+
+/**
+ * Sector rotation from v1/cryptocurrency/categories (24h window).
  * For each category with market_cap >= minMarketCap:
- *   rs      = avg_price_change - marketChangePct      (relative strength vs market, pp)
- *   score   = 0.5*z(rs) + 0.3*z(market_cap_change) + 0.2*z(volume_change)
- * Categories are ranked by score. num_tokens < minTokens -> smallSample:true (shown, but flagged;
- * a 2-token "sector" is mostly idiosyncratic noise). Categories missing avg_price_change are dropped.
+ *   rs     = avg_price_change - benchmark       (relative strength vs market, pp; benchmark = global
+ *                                                total market cap 24h % change, else median category)
+ *   score  = 0.5*R(rs) + 0.3*R(market_cap_change) + 0.2*R(volume_change)
+ *            where R = percentile rank centred to [-1, 1] (outlier-robust normalisation)
+ * Flags (shown, but excluded from leaders/laggards):
+ *   smallSample: num_tokens < minTokens        (a 2-token "sector" is idiosyncratic noise)
+ *   distorted:   |avg_price_change - market_cap_change| > distortionPp
+ *                avg_price_change is an equal-weighted mean, so one micro-cap pump can drive it
+ *                while the sector's cap-weighted move (market_cap_change) is flat.
+ * Categories missing avg_price_change are dropped.
  *
  * @param {any[]} categories
- * @param {{marketChangePct?:number|null, minMarketCap?:number, minTokens?:number, top?:number}} [o]
+ * @param {{marketChangePct?:number|null, minMarketCap?:number, minTokens?:number, distortionPp?:number, top?:number}} [o]
  */
-export function computeSectorRotation(categories, { marketChangePct = null, minMarketCap = 50e6, minTokens = 5, top = 10 } = {}) {
+export function computeSectorRotation(categories, { marketChangePct = null, minMarketCap = 50e6, minTokens = 5, distortionPp = 20, top = 10 } = {}) {
   const rows = (Array.isArray(categories) ? categories : [])
     .map((c) => ({
       id: c.id, name: c.name, title: c.title ?? c.name,
@@ -220,22 +247,27 @@ export function computeSectorRotation(categories, { marketChangePct = null, minM
 
   const bench = marketChangePct ?? median(rows.map((r) => r.avgPriceChange)) ?? 0;
   const rs = rows.map((r) => r.avgPriceChange - bench);
-  const zRs = zscores(rs);
-  const zMc = zscores(rows.map((r) => r.marketCapChange ?? 0));
-  const zVol = zscores(rows.map((r) => r.volumeChange ?? 0));
+  const rRs = centeredRanks(rs);
+  const rMc = centeredRanks(rows.map((r) => r.marketCapChange ?? 0));
+  const rVol = centeredRanks(rows.map((r) => r.volumeChange ?? 0));
   const scored = rows.map((r, i) => ({
     ...r,
     relativeStrengthPp: round(rs[i], 2),
-    score: round(0.5 * zRs[i] + 0.3 * zMc[i] + 0.2 * zVol[i], 3),
+    score: round(0.5 * rRs[i] + 0.3 * rMc[i] + 0.2 * rVol[i], 3),
     smallSample: r.numTokens === null || r.numTokens < minTokens,
-  })).sort((a, b) => b.score - a.score);
+    distorted: r.marketCapChange !== null && Math.abs(r.avgPriceChange - r.marketCapChange) > distortionPp,
+  })).sort((a, b) => b.score - a.score || b.relativeStrengthPp - a.relativeStrengthPp);
   scored.forEach((r, i) => { r.rank = i + 1; });
 
-  const robust = scored.filter((r) => !r.smallSample);
+  const robust = scored.filter((r) => !r.smallSample && !r.distorted);
   return {
     benchmark: { changePct: round(bench, 2), source: marketChangePct !== null ? 'global_total_market_cap_24h' : 'median_category' },
-    rule: 'score = 0.5*z(avg_price_change - benchmark) + 0.3*z(market_cap_change) + 0.2*z(volume_change); smallSample if num_tokens < ' + minTokens,
-    universe: { total: Array.isArray(categories) ? categories.length : 0, ranked: scored.length, smallSample: scored.length - robust.length, minMarketCap, minTokens },
+    rule: `score = 0.5*R(avg_price_change - benchmark) + 0.3*R(market_cap_change) + 0.2*R(volume_change), R = centred percentile rank; smallSample if num_tokens < ${minTokens}; distorted if |avg_price_change - market_cap_change| > ${distortionPp}pp`,
+    universe: {
+      total: Array.isArray(categories) ? categories.length : 0, ranked: scored.length,
+      smallSample: scored.filter((r) => r.smallSample).length, distorted: scored.filter((r) => r.distorted).length,
+      eligible: robust.length, minMarketCap, minTokens, distortionPp,
+    },
     leaders: robust.slice(0, top),
     laggards: robust.slice(-top).reverse(),
     all: scored,

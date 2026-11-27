@@ -13,6 +13,13 @@ test('median handles odd/even/empty and ignores non-finite', () => {
   assert.equal(median([NaN, 5]), 5);
 });
 
+test('centeredRanks maps to [-1,1] with ties averaged', async () => {
+  const { centeredRanks } = await import('../src/metrics.js');
+  assert.deepEqual(centeredRanks([10, 20, 30]), [-1, 0, 1]);
+  assert.deepEqual(centeredRanks([5, 5, 1000]), [-0.5, -0.5, 1]);
+  assert.deepEqual(centeredRanks([7]), [0]);
+});
+
 test('zscores are 0 when there is no variance', () => {
   assert.deepEqual(zscores([2, 2, 2]), [0, 0, 0]);
   const z = zscores([1, 2, 3]);
@@ -25,6 +32,8 @@ test('stablecoin and pegged detection', () => {
   assert.ok(!isStablecoin(asset(1, 'ETH')));
   assert.ok(isPegged(asset(1, 'WBTC')));
   assert.ok(isPegged(asset(1, 'FOO', { tags: ['wrapped-tokens'] })));
+  assert.ok(!isPegged(asset(1, 'LDO', { tags: ['liquid-staking-derivatives'] })));
+  assert.ok(isPegged(asset(1, 'STETH')));
   assert.ok(!isPegged(asset(1, 'SOL')));
 });
 
@@ -88,11 +97,15 @@ test('sector rotation ranks by relative strength and flags small samples', () =>
     { id: 'd', name: 'L1', num_tokens: 30, avg_price_change: 1, market_cap: 5e9, market_cap_change: 1, volume_change: 0 },
     { id: 'e', name: 'Dust', num_tokens: 30, avg_price_change: 99, market_cap: 1e3, market_cap_change: 1, volume_change: 0 },
     { id: 'f', name: 'NoData', num_tokens: 30, avg_price_change: null, market_cap: 5e9 },
+    { id: 'g', name: 'Pumped', num_tokens: 200, avg_price_change: 340, market_cap: 1e9, market_cap_change: 0.1, volume_change: 30 },
   ];
   const r = computeSectorRotation(cats, { marketChangePct: 1 });
-  assert.equal(r.universe.ranked, 4); // Dust below min cap, NoData lacks change
-  assert.equal(r.all[0].name, 'Tiny');
-  assert.equal(r.all[0].smallSample, true);
+  assert.equal(r.universe.ranked, 5); // Dust below min cap, NoData lacks change
+  assert.equal(r.all.find((x) => x.name === 'Tiny').smallSample, true);
+  const pumped = r.all.find((x) => x.name === 'Pumped');
+  assert.equal(pumped.distorted, true); // equal-weighted mean driven by an outlier
+  assert.ok(!r.leaders.some((x) => x.name === 'Pumped' || x.name === 'Tiny'));
+  assert.equal(r.universe.eligible, 3);
   assert.equal(r.leaders[0].name, 'AI'); // leaders exclude small samples
   assert.equal(r.laggards[0].name, 'Meme');
   assert.equal(r.all.find((x) => x.name === 'AI').relativeStrengthPp, 5);

@@ -66,14 +66,17 @@ test('/api/history is seeded from fixtures', async () => {
   assert.equal(body.metrics.fng[0].origin, 'seed');
 });
 
-test('/api/provenance, /api/briefing 501, 404s, static', async () => {
+test('/api/provenance, /api/briefing, 404s, static', async () => {
   const p = await get('/api/provenance');
   assert.equal(p.status, 200);
   assert.equal(p.body.mode, 'fixture');
   assert.ok(p.body.endpoints.length >= 9);
-  const br = await get('/api/briefing');
-  assert.equal(br.status, 501);
-  assert.equal(br.body.status, 'pending');
+  const br = await get('/api/briefing?engine=template');
+  assert.equal(br.status, 200);
+  assert.equal(br.body.engine, 'template');
+  assert.equal(br.body.mode, 'fixture');
+  assert.deepEqual(br.body.sections.map((s) => s.id), ['summary', 'market', 'breadth', 'sectors', 'quality', 'risk']);
+  assert.match(br.body.sections.find((s) => s.id === 'quality').body, /离线/);
   assert.equal((await get('/api/nope')).status, 404);
   const idx = await get('/');
   assert.equal(idx.status, 200);

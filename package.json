@@ -1,0 +1,17 @@
+{
+  "name": "regime-lens",
+  "version": "0.1.0",
+  "description": "市场脉络 / Regime Lens — Chinese-first crypto market-intelligence dashboard on the CoinMarketCap API, with data provenance and cross-source reconciliation.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/",
+    "snapshot": "node scripts/snapshot.js",
+    "record-fixtures": "node scripts/record-fixtures.js"
+  },
+  "license": "MIT"
+}

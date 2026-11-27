@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
 import { createApp } from './app.js';
 import { ENDPOINTS } from './cmc.js';
-import { gather, buildViews, CORE_KEYS } from './collect.js';
+import { gather, buildViews, CORE_KEYS, HISTORY_KEYS } from './collect.js';
 import { SNAPSHOT_METRICS } from './snapshots.js';
 
 const MIME = {
@@ -51,10 +51,10 @@ async function loadBriefing() {
 /** @param {ReturnType<typeof createApp>} app */
 export function createServer(app) {
   const { client, store, mode, cfg } = app;
-  const viewOpts = { maxWaitMs: 20_000 };
+  const viewOpts = { maxWaitMs: 8_000 };
 
   async function views() {
-    const sources = await gather(client, CORE_KEYS, viewOpts);
+    const sources = await gather(client, [...CORE_KEYS, ...HISTORY_KEYS], viewOpts);
     return { sources, ...buildViews(sources, { store, now: app.now(), mode }) };
   }
 

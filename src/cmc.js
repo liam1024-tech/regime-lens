@@ -66,7 +66,8 @@ export const ENDPOINTS = {
     path: 'v3/cryptocurrency/quotes/latest', query: { symbol: 'BTC' }, ttlSec: 300, cadenceSec: 60, zh: 'BTC 报价',
     ts: (b) => {
       const d = b?.data;
-      const first = Array.isArray(d) ? d[0] : (d && typeof d === 'object' ? Object.values(d).flat()[0] : null);
+      const rows = Array.isArray(d) ? d : (d && typeof d === 'object' ? Object.values(d).flat() : []);
+      const first = rows.find((x) => x?.id === 1) ?? null; // symbol=BTC is ambiguous; pin CMC id 1
       const q = first?.quote;
       const usd = Array.isArray(q) ? q.find((x) => x.symbol === 'USD' || x.id === 2781) ?? q[0] : q?.USD;
       return first?.last_updated ?? usd?.last_updated ?? null;
@@ -77,7 +78,7 @@ export const ENDPOINTS = {
     ts: (b) => b?.data?.last_update ?? b?.data?.last_updated ?? b?.data?.update_time ?? null,
   },
   cmc100History: {
-    path: 'v3/index/cmc100-historical', query: { count: 30 }, ttlSec: 6 * 3600, cadenceSec: 86400, zh: 'CMC100 历史',
+    path: 'v3/index/cmc100-historical', query: { count: 10 }, ttlSec: 6 * 3600, cadenceSec: 86400, zh: 'CMC100 历史',
     ts: (b) => (Array.isArray(b?.data) ? maxIso(b.data.map((d) => d.update_time ?? d.timestamp ?? d.last_update)) : null),
   },
   altseason: {

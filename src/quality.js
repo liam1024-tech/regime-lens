@@ -70,13 +70,16 @@ export function runQualityChecks({ sources, derivedAltseason = null, now, mode =
       checks.push(check(`freshness.${key}`, 'freshness', 'warn', `${label}：缺少 CMC 数据时间戳`, `${key}: missing CMC data timestamp`, { endpoint: p.endpoint }));
     } else if (cadence) {
       const lagSec = Math.round((now - t) / 1000);
-      let sev = lagSec <= 2 * cadence ? 'ok' : lagSec <= 6 * cadence ? 'warn' : 'fail';
+      // Our own cache TTL legitimately adds lag, so it is part of the budget.
+      const ttl = num(p.ttlSec) ?? 0;
+      const okWithin = 2 * cadence + ttl, warnWithin = 6 * cadence + ttl;
+      let sev = lagSec <= okWithin ? 'ok' : lagSec <= warnWithin ? 'warn' : 'fail';
       if (fixture && sev === 'fail') sev = 'warn'; // recorded fixtures are old by design
       const lagH = lagSec >= 3600 ? `${(lagSec / 3600).toFixed(1)} 小时` : `${Math.round(lagSec / 60)} 分钟`;
       checks.push(check(`freshness.${key}`, 'freshness', sev,
         `${label}：数据时间距今 ${lagH}（预期更新周期 ${Math.round(cadence / 60)} 分钟）${fixture ? '［离线样本］' : ''}`,
         `${key}: data is ${lagSec}s old vs expected cadence ${cadence}s${fixture ? ' [fixture]' : ''}`,
-        { cmcTimestamp: p.cmcTimestamp, lagSec, cadenceSec: cadence, okWithinSec: 2 * cadence, warnWithinSec: 6 * cadence, fixture }));
+        { cmcTimestamp: p.cmcTimestamp, lagSec, cadenceSec: cadence, ttlSec: ttl, okWithinSec: okWithin, warnWithinSec: warnWithin, fixture }));
     }
   }
 
@@ -143,7 +146,9 @@ export function runQualityChecks({ sources, derivedAltseason = null, now, mode =
 
   // --- consistency: BTC price listings vs v3 quotes -------------------------------------------
   const q = sources.btcQuote?.data;
-  const qRow = Array.isArray(q) ? q[0] : q && typeof q === 'object' ? (q.BTC ? [].concat(q.BTC)[0] : Object.values(q).flat()[0]) : null;
+  // symbol=BTC matches many assets (14 at time of writing: memecoins, bridged BTC...). Pin CMC id 1.
+  const qRows = Array.isArray(q) ? q : q && typeof q === 'object' ? (q.BTC ? [].concat(q.BTC) : Object.values(q).flat()) : [];
+  const qRow = qRows.find((x) => x?.id === 1) ?? null;
   const qUsd = qRow ? (Array.isArray(qRow.quote) ? qRow.quote.find((x) => x.symbol === 'USD') ?? qRow.quote[0] : qRow.quote?.USD) : null;
   const pQuote = num(qUsd?.price), pList = num(btcRow ? usd(btcRow).price : null);
   if (pQuote && pList) {
@@ -152,7 +157,8 @@ export function runQualityChecks({ sources, derivedAltseason = null, now, mode =
     checks.push(check('consistency.btc_price', 'consistency', diffPct <= 0.5 ? 'ok' : diffPct <= 2 ? 'warn' : 'fail',
       `BTC 价格：v3 报价 $${pQuote.toFixed(0)} vs 列表 $${pList.toFixed(0)}（偏差 ${diffPct.toFixed(2)}%）`,
       `BTC price: v3 quotes $${pQuote.toFixed(0)} vs listings $${pList.toFixed(0)} (Δ ${diffPct.toFixed(2)}%)`,
-      { quotePrice: pQuote, listingsPrice: pList, diffPct: r2(diffPct), timestampGapSec: Number.isFinite(tsGap) ? Math.round(tsGap) : null, tolerancePct: { ok: 0.5, warn: 2 } }));
+      { quotePrice: pQuote, listingsPrice: pList, diffPct: r2(diffPct), timestampGapSec: Number.isFinite(tsGap) ? Math.round(tsGap) : null, tolerancePct: { ok: 0.5, warn: 2 },
+        symbolMatches: qRows.length, pinnedId: 1, note: 'symbol=BTC is ambiguous on CMC; the id=1 row is used' }));
   } else if (sources.btcQuote) {
     checks.push(skipped('consistency.btc_price', 'consistency', 'BTC 价格交叉核对', 'BTC price reconciliation', '缺少报价或列表数据 / missing quote or listings'));
   }
@@ -171,8 +177,9 @@ export function runQualityChecks({ sources, derivedAltseason = null, now, mode =
       { constituents: cons.length, withWeight: weights.length, weightSumPct: r2(sum), weightScale: scale }));
 
     if (listings) {
+      const byId = new Map(listings.map((a) => [a.id, a]));
       const bySym = new Map(listings.map((a) => [a.symbol, a]));
-      const matched = cons.map((c) => ({ c, a: bySym.get(c.symbol) })).filter((x) => x.a && num(usd(x.a).market_cap));
+      const matched = cons.map((c) => ({ c, a: (c.id != null ? byId.get(c.id) : null) ?? bySym.get(c.symbol) })).filter((x) => x.a && num(usd(x.a).market_cap));
       const mcSum = matched.reduce((s, x) => s + num(usd(x.a).market_cap), 0);
       const devs = matched.map((x) => ({
         symbol: x.c.symbol,

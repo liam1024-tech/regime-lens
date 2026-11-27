@@ -46,7 +46,7 @@ export function cmc100Summary(res) {
     value: cmc100Value(d),
     change24hPct: num(d.value_24h_percentage_change ?? d.percent_change_24h ?? d.change_24h_pct),
     lastUpdate: d.last_update ?? null,
-    nextRebalance: d.next_update ?? null,
+    nextUpdate: d.next_update ?? null,
     constituentCount: cons.length || null,
     topConstituents: cons
       .map((c) => ({ symbol: c.symbol, name: c.name, id: c.id ?? null, weightPct: num(c.weight) === null ? null : num(c.weight) * scale }))
